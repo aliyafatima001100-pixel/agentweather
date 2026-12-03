@@ -14,6 +14,8 @@ def make_targets(df):
     future_precip = df["precip_mm"].shift(-HORIZON)
     df["target_rain"] = (future_precip > 0.1).astype(float)      # rain / no rain
     df.loc[future_precip.isna(), "target_rain"] = np.nan
+    rain_flag = (df["precip_mm"] > 0.1).astype(float)
+    df["target_rain_day"] = rain_flag[::-1].rolling(HORIZON, min_periods=HORIZON).max()[::-1].shift(-1)
     df["target_imputed"] = df["was_imputed"].shift(-HORIZON)
     return df
 
@@ -39,3 +41,4 @@ if __name__ == "__main__":
           "| from", forecast["timestamp"].min(), "to", forecast["timestamp"].max())
     print("training period:", train["timestamp"].min(), "to", train["timestamp"].max())
     print("rain share of hours:", round(train["target_rain"].mean(), 3))
+    print("rain-in-next-24h share:", round(train["target_rain_day"].mean(), 3))
