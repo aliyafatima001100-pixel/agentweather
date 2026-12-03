@@ -1,7 +1,7 @@
 import os
 import time
 from datetime import datetime, timedelta, timezone
-
+from http_utils import get_with_retry
 import hopsworks
 import numpy as np
 import pandas as pd

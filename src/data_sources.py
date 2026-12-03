@@ -1,6 +1,7 @@
 import os
 from datetime import datetime, timezone
 from aqi import us_aqi
+from http_utils import get_with_retry
 import requests
 from dotenv import load_dotenv
 
@@ -16,7 +17,7 @@ AQICN_TOKEN = os.getenv("AQICN_TOKEN")
 
 def fetch_openweather_current():
     """Free 'Current weather' API: temperature, humidity, wind, rain."""
-    r = requests.get(
+    r = get_with_retry(
         "https://api.openweathermap.org/data/2.5/weather",
         params={"lat": LAT, "lon": LON, "appid": OPENWEATHER_KEY, "units": "metric"},
         timeout=TIMEOUT,
@@ -34,7 +35,7 @@ def fetch_openweather_current():
 
 def fetch_openweather_air():
     """Free 'Air Pollution' API: pollutant concentrations."""
-    r = requests.get(
+    r = get_with_retry(
         "https://api.openweathermap.org/data/2.5/air_pollution",
         params={"lat": LAT, "lon": LON, "appid": OPENWEATHER_KEY},
         timeout=TIMEOUT,
@@ -58,7 +59,7 @@ AQICN_STATION = "@11790"   # Karachi US Consulate (change if a live station is f
 
 def fetch_aqicn(max_age_hours=6):
     """AQICN reading, rejected when the station data is stale."""
-    r = requests.get(f"https://api.waqi.info/feed/{AQICN_STATION}/",
+    r = get_with_retry(f"https://api.waqi.info/feed/{AQICN_STATION}/",
                      params={"token": AQICN_TOKEN}, timeout=TIMEOUT)
     r.raise_for_status()
     body = r.json()
@@ -81,7 +82,7 @@ def fetch_aqicn(max_age_hours=6):
 
 def fetch_openmeteo():
     """Open-Meteo (free, no key): weather plus UV for the current UTC hour."""
-    r = requests.get(
+    r = get_with_retry(
         "https://api.open-meteo.com/v1/forecast",
         params={
             "latitude": LAT, "longitude": LON,

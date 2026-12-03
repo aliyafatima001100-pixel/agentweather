@@ -9,7 +9,7 @@ from features import build_features
 
 load_dotenv()
 
-FG_VERSION = 3
+FG_VERSION =4 
 HISTORY_HOURS = 72   # history used for imputation and rolling features
 
 # Fixed schema, so every row has the same columns even when a source fails.
