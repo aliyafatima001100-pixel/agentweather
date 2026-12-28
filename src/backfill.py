@@ -5,7 +5,6 @@ from http_utils import get_with_retry
 import hopsworks
 import numpy as np
 import pandas as pd
-import requests
 from dotenv import load_dotenv
 
 from aqi import us_aqi
@@ -19,7 +18,7 @@ DAYS = int(os.getenv("BACKFILL_DAYS", "90"))
 
 def fetch_openmeteo_history(start, end):
     """Open-Meteo Historical Forecast API: weather + UV, hourly, in UTC."""
-    r = requests.get(
+    r = get_with_retry(
         "https://historical-forecast-api.open-meteo.com/v1/forecast",
         params={
             "latitude": LAT, "longitude": LON,
@@ -30,7 +29,6 @@ def fetch_openmeteo_history(start, end):
         },
         timeout=60,
     )
-    r.raise_for_status()
     h = r.json()["hourly"]
     return pd.DataFrame({
         "timestamp": pd.to_datetime(h["time"], utc=True),
@@ -44,17 +42,16 @@ def fetch_openmeteo_history(start, end):
 
 
 def fetch_openweather_air_history(start_dt, end_dt):
-    """OpenWeather Air Pollution history, fetched in 30-day chunks."""
+    """OpenWeather Air Pollution history, fetched in 10-day chunks."""
     rows, cur = [], start_dt
     while cur < end_dt:
-        nxt = min(cur + timedelta(days=30), end_dt)
-        r = requests.get(
+        nxt = min(cur + timedelta(days=10), end_dt)
+        r = get_with_retry(
             "https://api.openweathermap.org/data/2.5/air_pollution/history",
             params={"lat": LAT, "lon": LON, "start": int(cur.timestamp()),
                     "end": int(nxt.timestamp()), "appid": OPENWEATHER_KEY},
             timeout=60,
         )
-        r.raise_for_status()
         for it in r.json().get("list", []):
             c = it["components"]
             rows.append({

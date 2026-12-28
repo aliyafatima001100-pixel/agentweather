@@ -5,3 +5,4 @@ __pycache__/
 *.key
 .ipynb_checkpoints/
 data/
+docs/

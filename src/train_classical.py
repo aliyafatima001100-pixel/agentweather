@@ -2,8 +2,8 @@ import os
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.linear_model import Ridge
+from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -38,22 +38,73 @@ def load_features():
     df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
     df = df.sort_values("timestamp").reset_index(drop=True)
 
-    # Keep only the continuous hourly history (later hourly-job rows are for forecasting).
-    gaps = df["timestamp"].diff() > pd.Timedelta(hours=1)
-    if gaps.any():
-        first_gap = int(gaps.idxmax())
-        print(f"[INFO] ignoring {len(df) - first_gap} rows after a time gap")
-        df = df.iloc[:first_gap].copy()
-    return df
+    # Put the data on a full hourly grid so shift(24) always means 24 hours.
+    # Missing hours stay NaN, so rows that depend on them are dropped later
+    # instead of throwing away everything after the first gap.
+    df = df.drop_duplicates("timestamp", keep="last").set_index("timestamp").asfreq("h")
+    missing = int(df["was_imputed"].isna().sum())
+    if missing:
+        print(f"[INFO] {missing} hours missing from the Feature Store")
+    return df.reset_index()
 
 
-def main():
+def new_ridge():
+    return make_pipeline(StandardScaler(), Ridge(alpha=10.0))
+
+
+def new_forest():
+    return RandomForestRegressor(n_estimators=200, min_samples_leaf=5, n_jobs=-1, random_state=42)
+
+
+def score(metric, model, actual, pred):
+    return {"metric": metric, "model": model,
+            "RMSE": np.sqrt(mean_squared_error(actual, pred)),
+            "MAE": mean_absolute_error(actual, pred),
+            "R2": r2_score(actual, pred)}
+
+
+def evaluate_rain(train, val):
+    """Probability of rain (> 0.1 mm) in the hour 24 h ahead. RMSE squared = Brier score."""
+    y_train, y_val = train["target_rain"], val["target_rain"]
+    print(f"rain hours: train {int(y_train.sum())}, validation {int(y_val.sum())}")
+    preds = {"naive (rain 24h ago)": (val["precip_mm"] > 0.1).astype(float),
+             "base rate": np.full(len(val), y_train.mean())}
+    if y_train.nunique() > 1:
+        logit = make_pipeline(StandardScaler(), LogisticRegression(C=0.1, max_iter=2000))
+        forest = RandomForestClassifier(n_estimators=200, min_samples_leaf=20,
+                                        n_jobs=-1, random_state=42)
+        for name, m in (("LogisticRegression", logit), ("RandomForest", forest)):
+            preds[name] = m.fit(train[FEATURES], y_train).predict_proba(val[FEATURES])[:, 1]
+    return [score("rain_probability", n, y_val, p) for n, p in preds.items()]
+
+
+def evaluate_wind_dir(train, val):
+    """Direction is predicted as sin/cos; errors are in degrees on the circle."""
+    parts = ["wind_dir_sin", "wind_dir_cos"]
+    targets = [f"target_{p}" for p in parts]
+    actual = val[targets].to_numpy()
+    preds = {"naive (value 24h ago)": val[parts].to_numpy()}
+    for name, m in (("Ridge", new_ridge()), ("RandomForest", new_forest())):
+        preds[name] = m.fit(train[FEATURES], train[targets]).predict(val[FEATURES])
+    out = []
+    for name, p in preds.items():
+        diff = np.arctan2(p[:, 0], p[:, 1]) - np.arctan2(actual[:, 0], actual[:, 1])
+        err = np.rad2deg(np.angle(np.exp(1j * diff)))
+        out.append({"metric": "wind_dir (degrees)", "model": name,
+                    "RMSE": np.sqrt(np.mean(err ** 2)), "MAE": np.mean(np.abs(err)),
+                    "R2": r2_score(actual, p)})     # R2 of the sin/cos components
+    return out
+
+
+def prepare():
+    """Features, targets and the time-based split, shared by all training scripts."""
     df = make_targets(load_features())
     for c in BASE:
         df[f"{c}_lag24"] = df[c].shift(24)
 
     data, _ = split_train_forecast(df)
-    data = data.dropna(subset=FEATURES + [f"target_{c}" for c in BASE])
+    needed = [f"target_{c}" for c in BASE + ["rain", "wind_dir_sin", "wind_dir_cos"]]
+    data = data.dropna(subset=FEATURES + needed)
 
     ts = data["timestamp"].sort_values().reset_index(drop=True)
     split_ts = ts.iloc[int(len(ts) * 0.8)]
@@ -62,21 +113,26 @@ def main():
     print(f"train: {len(train)} rows ({train['timestamp'].min()} to {train['timestamp'].max()})")
     print(f"validation: {len(val)} rows ({val['timestamp'].min()} to {val['timestamp'].max()})")
 
+    return df, train, val
+
+
+def main():
+    df, train, val = prepare()
+
     results = []
     for c in BASE:
         t = f"target_{c}"
         preds = {"naive (value 24h ago)": val[c].values}
-        ridge = make_pipeline(StandardScaler(), Ridge(alpha=10.0)).fit(train[FEATURES], train[t])
-        preds["Ridge"] = ridge.predict(val[FEATURES])
-        rf = RandomForestRegressor(n_estimators=200, min_samples_leaf=5, n_jobs=-1,
-                                   random_state=42).fit(train[FEATURES], train[t])
-        preds["RandomForest"] = rf.predict(val[FEATURES])
+        change = train[t] - train[c]        # "delta" models learn the change from now
+        for name, make in (("Ridge", new_ridge), ("RandomForest", new_forest)):
+            preds[name] = make().fit(train[FEATURES], train[t]).predict(val[FEATURES])
+            delta = make().fit(train[FEATURES], change)
+            preds[f"{name} (delta)"] = val[c].values + delta.predict(val[FEATURES])
         for name, p in preds.items():
             p = np.clip(p, 0, None)
-            results.append({"metric": c, "model": name,
-                            "RMSE": np.sqrt(mean_squared_error(val[t], p)),
-                            "MAE": mean_absolute_error(val[t], p),
-                            "R2": r2_score(val[t], p)})
+            results.append(score(c, name, val[t], p))
+
+    results += evaluate_rain(train, val) + evaluate_wind_dir(train, val)
 
     res = pd.DataFrame(results).round(3)
     os.makedirs("reports", exist_ok=True)
