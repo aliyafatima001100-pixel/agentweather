@@ -1,0 +1,19 @@
+metric,model,RMSE,MAE,R2
+aqi,naive (value 24h ago),17.036,10.844,0.851
+aqi,Ridge,23.66,18.696,0.712
+aqi,RandomForest,25.268,16.278,0.672
+temp_c,naive (value 24h ago),1.05,0.784,0.916
+temp_c,Ridge,1.143,0.854,0.9
+temp_c,RandomForest,1.256,0.878,0.88
+precip_mm,naive (value 24h ago),0.043,0.003,-0.108
+precip_mm,Ridge,0.046,0.021,-0.278
+precip_mm,RandomForest,0.049,0.015,-0.443
+humidity,naive (value 24h ago),13.488,8.877,0.669
+humidity,Ridge,13.279,9.652,0.679
+humidity,RandomForest,14.297,10.343,0.628
+uv_index,naive (value 24h ago),0.309,0.06,0.979
+uv_index,Ridge,0.285,0.136,0.982
+uv_index,RandomForest,0.258,0.084,0.985
+wind_speed,naive (value 24h ago),0.827,0.62,0.327
+wind_speed,Ridge,0.77,0.586,0.415
+wind_speed,RandomForest,0.818,0.64,0.341
