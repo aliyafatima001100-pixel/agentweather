@@ -42,7 +42,11 @@ def main():
         "temperature_2m": "om_temp_c", "relative_humidity_2m": "om_humidity", "precipitation": "om_precip_mm",
         "wind_speed_10m": "om_wind_speed", "wind_direction_10m": "om_wind_deg"})
     try:
-        air = fetch_openweather_air_history(missing.min().to_pydatetime(), end.to_pydatetime())
+        # widen by 1 hour each side: with one missing hour, start == end and nothing is requested
+        pad = pd.Timedelta(hours=1)
+        air = fetch_openweather_air_history((missing.min() - pad).to_pydatetime(), (end + pad).to_pydatetime())
+        if air.empty:
+            raise ValueError("no rows returned")
         source = "OpenWeather"
     except Exception as e:
         print(f"[WARN] OpenWeather history failed ({str(e)[:60]}); using Open-Meteo air quality")
