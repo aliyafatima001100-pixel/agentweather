@@ -3,7 +3,7 @@ numpy
 requests
 python-dotenv
 scikit-learn
-hopsworks
+hopsworks[python]==5.2.*
 statsmodels
 prophet
 shap
