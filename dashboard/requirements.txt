@@ -1,0 +1,6 @@
+streamlit
+pandas
+plotly
+hopsworks[python]
+python-dotenv
+joblib

@@ -27,7 +27,7 @@ class Net(nn.Module):
         return self.head(self.lstm(x)[0][:, -1])
 
 
-def run_lstm(df, train, val):
+def run_lstm(df, train, val, keep=None):
     """Predicts the 24 h change of every output, plus one rain logit."""
     torch.manual_seed(42)
     train_ts, val_ts = train["timestamp"], val["timestamp"]
@@ -86,6 +86,9 @@ def run_lstm(df, train, val):
             if bad == 6:
                 break
     net.load_state_dict(best_state)
+    if keep is not None:           # everything needed to reuse the model later
+        keep.update(state={k: v.numpy() for k, v in best_state.items()},
+                    mean=mean, std=std, scale=scale)
     net.eval()
 
     val_idx = windows(val_ts)

@@ -1,0 +1,33 @@
+name: hourly
+on:
+  schedule: [{cron: "7 * * * *"}]
+  workflow_dispatch:
+concurrency: hourly
+permissions: {contents: read, actions: write, issues: write}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      HOPSWORKS_PROJECT: ${{ secrets.HOPSWORKS_PROJECT }}
+      HOPSWORKS_API_KEY: ${{ secrets.HOPSWORKS_API_KEY }}
+      OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
+      AQICN_TOKEN: ${{ secrets.AQICN_TOKEN }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt
+      - run: python src/fill_gap.py
+        env: {FILL_DAYS: "3"}
+      - run: python src/feature_pipeline.py
+      - run: sleep 240    # let Hopsworks materialise the new row
+      - id: agents
+        run: python src/agents.py
+      - if: steps.agents.outputs.retrain == 'true'
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          gh workflow run train.yml
+          gh issue create --title "Drift detected" --body "See the drift log in the dashboard."

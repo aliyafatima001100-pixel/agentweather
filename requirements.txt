@@ -15,3 +15,4 @@ plotly
 matplotlib
 seaborn
 torch
+joblib

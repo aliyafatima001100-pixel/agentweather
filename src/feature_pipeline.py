@@ -10,6 +10,7 @@ from features import build_features
 load_dotenv()
 
 FG_VERSION =4 
+FEATURE_VERSION = 5   # v4 features has a stuck write; raw data stays on v4
 HISTORY_HOURS = 72   # history used for imputation and rolling features
 
 # Fixed schema, so every row has the same columns even when a source fails.
@@ -31,7 +32,7 @@ def get_feature_groups(fs):
         time_travel_format="HUDI",
     )
     feat_fg = fs.get_or_create_feature_group(
-        name="weather_features", version=FG_VERSION,
+        name="weather_features", version=FEATURE_VERSION,
         primary_key=["city", "timestamp"], event_time="timestamp",
         description="Fused, imputed and engineered hourly features for Karachi",
         time_travel_format="HUDI",
@@ -68,6 +69,11 @@ def main():
     except Exception as e:
         print(f"[INFO] no history yet: {str(e)[:100]}")
         history = pd.DataFrame(columns=RAW_COLUMNS)
+
+    # Updating an existing row crashes the Hopsworks (Hudi) job, so only add new hours.
+    if len(history) and pd.to_datetime(history["timestamp"], utc=True).eq(new_row["timestamp"].iloc[0]).any():
+        print("[OK] this hour is already stored; nothing to do")
+        return
 
     raw_fg.insert(new_row, write_options={"wait_for_job": False})
 
