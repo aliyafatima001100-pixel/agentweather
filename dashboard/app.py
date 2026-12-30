@@ -45,7 +45,7 @@ with tab1:
             st.markdown(f"**{label}**")
             st.line_chart(fc.set_index("time")[key], height=200)
 with tab2:
-    for title, name in (("LLM calls", "agent_log"), ("Failures", "failure_log"),
+    for title, name in (("Agent decisions", "decision_log"), ("LLM calls", "agent_log"), ("Failures", "failure_log"),
                         ("Drift events", "drift_log"), ("Forecast Ledger", "forecast_ledger")):
         st.subheader(title)
         data = read(name)

@@ -64,11 +64,8 @@ def main():
     raw_fg, feat_fg = get_feature_groups(fs)
 
     # Read history BEFORE inserting, so we do not depend on the insert finishing.
-    try:
-        history = raw_fg.read()
-    except Exception as e:
-        print(f"[INFO] no history yet: {str(e)[:100]}")
-        history = pd.DataFrame(columns=RAW_COLUMNS)
+    # A failed read stops the run: carrying on would build features without history.
+    history = raw_fg.read()
 
     # Updating an existing row crashes the Hopsworks (Hudi) job, so only add new hours.
     if len(history) and pd.to_datetime(history["timestamp"], utc=True).eq(new_row["timestamp"].iloc[0]).any():

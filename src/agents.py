@@ -121,9 +121,11 @@ def report_agent(s: State):
     summary = {m: [min(r[m] for r in f), max(r[m] for r in f)] for m in BASE + ["rain_prob"]}
     fallback = "Karachi, next 24 hours. " + "; ".join(f"{m}: {lo} to {hi}" for m, (lo, hi) in summary.items()) + "."
     memory = dict(s["memory"])
+    local = [{**a, "time": pd.Timestamp(a["time"]).tz_convert("Asia/Karachi").strftime("%d %b %H:%M")}
+             for a in s["alerts"]]     # the report must quote Karachi time, not UTC
     memory["report"] = llm("weather_report", "Write a news-style weather report (under 180 words) for Karachi's next "
                            "24 hours. Use only this data. Units: temp C, precip mm per hour, humidity %, wind m/s, "
-                           f"rain_prob 0-1. Ranges [min,max]: {summary}. Alerts: {s['alerts']}", fallback)
+                           f"rain_prob 0-1. Ranges [min,max]: {summary}. Alerts (times are Karachi time): {local}", fallback)
     memory["report_date"] = str((pd.Timestamp.now(tz="UTC") + pd.Timedelta(hours=5)).date())
     return {"memory": memory}
 
@@ -186,6 +188,17 @@ def build_graph():
     return g.compile()
 
 
+def decisions(out):
+    """One line per agent for this run."""
+    alerts = ", ".join(f"{a['metric']} {a['level']}" for a in out["alerts"]) or "no hazards"
+    new = out["memory"]["new_alert"]
+    today = str((pd.Timestamp.now(tz="UTC") + pd.Timedelta(hours=5)).date())
+    return [("forecast", f"stored 24 h forecast for {out['forecast'][-1]['time']}"),
+            ("alert", f"{alerts}; new alert: {new}"),
+            ("weather_report", "report current for " + out["memory"].get("report_date", today)),
+            ("drift", f"retraining requested: {out['retrain']}")]
+
+
 def main():
     df = load_features()
     df = df[df["was_imputed"].notna()].set_index("timestamp").asfreq("h").reset_index()
@@ -206,6 +219,7 @@ def main():
     out = build_graph().invoke({"df": df, "bundles": bundles, "memory": memory})
     memory = {**out["memory"], "forecast": out["forecast"], "alerts": out["alerts"]}
     store.append("agent_state", [{"payload": json.dumps(memory)}])
+    store.append("decision_log", [{"agent": a, "decision": d} for a, d in decisions(out)])
     if os.getenv("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as f:
             f.write(f"retrain={str(out['retrain']).lower()}\n")
