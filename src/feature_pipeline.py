@@ -10,7 +10,7 @@ from features import build_features
 load_dotenv()
 
 FG_VERSION =4 
-FEATURE_VERSION = 5   # v4 features has a stuck write; raw data stays on v4
+FEATURE_VERSION = 6   # updating a stored row crashes the Hudi job, so rows are only ever added
 HISTORY_HOURS = 72   # history used for imputation and rolling features
 
 # Fixed schema, so every row has the same columns even when a source fails.
@@ -53,6 +53,12 @@ def make_raw_row():
     return df[RAW_COLUMNS]
 
 
+def only_new(feat_fg, feats):
+    """Drop hours the feature table already holds: re-sending one would be an update."""
+    stored = pd.DatetimeIndex(pd.to_datetime(feat_fg.read()["timestamp"], utc=True))
+    return feats[~feats["timestamp"].isin(stored)]
+
+
 def main():
     new_row = make_raw_row()
 
@@ -85,8 +91,10 @@ def main():
 
     feats = build_features(window)
     latest = feats[feats["timestamp"] == feats["timestamp"].max()].drop(columns=["aqicn_station"])
-    feat_fg.insert(latest, write_options={"wait_for_job": False})
-    print(f"[OK] stored raw row and feature row for {newest}")
+    latest = only_new(feat_fg, latest)
+    if len(latest):
+        feat_fg.insert(latest, write_options={"wait_for_job": False})
+    print(f"[OK] stored raw row and {len(latest)} feature row for {newest}")
 
 
 if __name__ == "__main__":

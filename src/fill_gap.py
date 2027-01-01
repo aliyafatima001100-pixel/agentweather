@@ -7,7 +7,7 @@ import pandas as pd
 from aqi import us_aqi
 from backfill import fetch_openweather_air_history
 from data_sources import CITY, LAT, LON
-from feature_pipeline import RAW_COLUMNS, get_feature_groups
+from feature_pipeline import RAW_COLUMNS, get_feature_groups, only_new
 from features import build_features
 from http_utils import get_with_retry
 import store
@@ -32,7 +32,8 @@ def main():
     wanted = pd.date_range(end - pd.Timedelta(days=DAYS), end, freq="h")
     missing = wanted.difference(pd.DatetimeIndex(old["timestamp"]))
     if not len(missing):
-        print("[OK] no missing hours")
+        print("[OK] no missing raw hours")
+        add_features(feat_fg, old)
         return
 
     weather = openmeteo("https://api.open-meteo.com/v1/forecast",
@@ -67,12 +68,20 @@ def main():
     new["aqicn_station"] = ""
     new = new[RAW_COLUMNS]
 
-    both = pd.concat([old, new], ignore_index=True).sort_values("timestamp")
-    feats = build_features(both[both["timestamp"] >= missing.min() - pd.Timedelta(hours=72)])
-    feats = feats[feats["timestamp"].isin(missing)].drop(columns=["aqicn_station"])
     raw_fg.insert(new, write_options={"wait_for_job": False})
-    feat_fg.insert(feats, write_options={"wait_for_job": False})
-    print(f"[OK] filled {len(new)} missing hours; air data from {source}")
+    print(f"[OK] filled {len(new)} missing raw hours; air data from {source}")
+    add_features(feat_fg, pd.concat([old, new], ignore_index=True))
+
+
+def add_features(feat_fg, raw):
+    """Add a feature row for every raw hour that does not have one yet."""
+    raw = raw.sort_values("timestamp").drop_duplicates("timestamp", keep="last")
+    feats = build_features(raw)
+    feats = feats[feats["timestamp"].isin(raw["timestamp"])].drop(columns=["aqicn_station"])
+    feats = only_new(feat_fg, feats)
+    if len(feats):
+        feat_fg.insert(feats, write_options={"wait_for_job": False})
+    print(f"[OK] added {len(feats)} feature rows")
 
 
 if __name__ == "__main__":
