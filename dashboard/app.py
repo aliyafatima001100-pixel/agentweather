@@ -30,7 +30,7 @@ st.caption(f"Last run {saved['ts'].iloc[-1].tz_convert('Asia/Karachi'):%d %b %H:
 LABELS = {"aqi": "AQI", "temp_c": "Temperature (°C)", "precip_mm": "Precipitation (mm)",
           "rain_prob": "Rain probability", "humidity": "Humidity (%)", "uv_index": "UV Index",
           "wind_speed": "Wind speed (m/s)", "wind_dir": "Wind direction (°)"}
-tab1, tab2, tab3 = st.tabs(["Forecast", "Agent Activity", "Models"])
+tab1, tab2, tab3, tab4 = st.tabs(["Forecast", "Agent Activity", "Models", "EDA"])
 with tab1:
     for a in memory["alerts"]:
         (st.error if a["level"] == "severe" else st.warning)(
@@ -45,6 +45,11 @@ with tab1:
             st.markdown(f"**{label}**")
             st.line_chart(fc.set_index("time")[key], height=200)
 with tab2:
+    st.subheader("Current alerts")
+    if memory["alerts"]:
+        st.dataframe(pd.DataFrame(memory["alerts"]), hide_index=True)
+    else:
+        st.write("No hazards forecast in the next 24 hours.")
     for title, name in (("Agent decisions", "decision_log"), ("LLM calls", "agent_log"), ("Failures", "failure_log"),
                         ("Drift events", "drift_log"), ("Forecast Ledger", "forecast_ledger")):
         st.subheader(title)
@@ -64,3 +69,11 @@ with tab3:
         metric = st.selectbox("Metric", shap["metric"].unique())
         sel = shap[(shap["metric"] == metric) & (shap["ts"] == shap["ts"].max())]
         st.bar_chart(sel.set_index("feature")["importance"], horizontal=True)
+with tab4:
+    folder = os.path.join(os.path.dirname(__file__), "..", "reports", "eda")
+    st.dataframe(pd.read_csv(os.path.join(folder, "summary.csv")), hide_index=True)
+    for name, label in (("aqi", "AQI"), ("temp_c", "Temperature"), ("precip_mm", "Precipitation"),
+                        ("humidity", "Humidity"), ("uv_index", "UV index"), ("wind_speed", "Wind speed"),
+                        ("correlation", "Correlation")):
+        st.subheader(label)
+        st.image(os.path.join(folder, name + ".png"))
