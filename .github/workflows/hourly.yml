@@ -20,6 +20,8 @@ jobs:
         with: {python-version: "3.11", cache: pip}
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -r requirements.txt
+      - run: python src/fix_jobs.py --stop-only
+        continue-on-error: true
       - run: python src/fill_gap.py
         env: {FILL_DAYS: "3"}
       - run: python src/feature_pipeline.py
